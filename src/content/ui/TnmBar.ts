@@ -14,6 +14,9 @@ export interface TnmBarCallbacks {
   onJimaku: () => void;
   onLyrics: () => void;
   onToggleQueue: () => void;
+  onToggleCurator: () => void;
+  onCleanCaptions: () => void;
+  onAiSubs: () => void;
   onSetOffset: (value: number) => void;
 }
 
@@ -38,6 +41,9 @@ export class TnmBar {
   private hideBtn: HTMLButtonElement;
   private powerBtn: HTMLButtonElement;
   private queueBtn!: HTMLButtonElement;
+  private curatorBtn!: HTMLButtonElement;
+  private cleanBtn!: HTMLButtonElement;
+  private aiBtn!: HTMLButtonElement;
   private queueCountEl!: HTMLSpanElement;
   private knownEl: HTMLDivElement;
   private offsetInput!: HTMLInputElement;
@@ -57,6 +63,12 @@ export class TnmBar {
     const nextBtn = btn(icons.next(), "Next line (D)", cb.onNext);
 
     this.queueBtn = this.buildQueueBtn(cb.onToggleQueue);
+    this.curatorBtn = btn(icons.funnel(), "Bulk mine this episode", cb.onToggleCurator);
+    this.curatorBtn.classList.add("TnmBar__curator");
+    this.cleanBtn = btn(icons.sparkle(), "Clean up captions with the LLM (auto captions)", cb.onCleanCaptions);
+    this.aiBtn = btn(icons.aiSubs(), "AI subtitles: transcribe this video's audio (speech-to-text)", cb.onAiSubs);
+    this.aiBtn.classList.add("TnmBar__ai");
+    this.aiBtn.style.display = "none"; // YouTube videos only (setAiAvailable)
     this.browserBtn = btn(icons.list(), "Subtitle browser", cb.onToggleBrowser);
     this.hideBtn = btn(icons.eye(), "Hide subtitles (listening mode)", cb.onToggleHide);
     const importBtn = btn(icons.upload(), "Import subtitle file (.srt/.vtt/.ass)", cb.onImport);
@@ -72,7 +84,7 @@ export class TnmBar {
       sep(),
       this.buildOffset(),
       sep(),
-      this.queueBtn, this.browserBtn, this.hideBtn, importBtn, jimakuBtn, lyricsBtn, this.settingsBtn,
+      this.curatorBtn, this.queueBtn, this.cleanBtn, this.aiBtn, this.browserBtn, this.hideBtn, importBtn, jimakuBtn, lyricsBtn, this.settingsBtn,
     );
 
     this.el = el("div", { class: "TnmBar -hidden" }, left, right);
@@ -142,6 +154,29 @@ export class TnmBar {
   }
   setQueueActive(on: boolean): void {
     this.queueBtn.classList.toggle("-active", on);
+  }
+  setCuratorActive(on: boolean): void {
+    this.curatorBtn.classList.toggle("-active", on);
+  }
+
+  /** Show the sparkle button as busy (spinning icon) while the LLM cleanup runs. */
+  setCleanActive(on: boolean): void {
+    this.cleanBtn.replaceChildren(on ? icons.spinner() : icons.sparkle());
+    if (on) this.cleanBtn.classList.add("-spinning");
+    else this.cleanBtn.classList.remove("-spinning");
+  }
+
+  /** AI subtitles button: hidden off YouTube videos. */
+  setAiAvailable(on: boolean): void {
+    this.aiBtn.style.display = on ? "" : "none";
+  }
+
+  /** AI subtitles button look: off, working (spinner), following the playhead or on (lit). */
+  setAiState(state: "off" | "working" | "following" | "on", tip: string): void {
+    this.aiBtn.replaceChildren(state === "working" ? icons.spinner() : icons.aiSubs());
+    this.aiBtn.classList.toggle("-spinning", state === "working");
+    this.aiBtn.classList.toggle("-active", state !== "off");
+    this.aiBtn.dataset.tip = tip;
   }
 
   setPlaying(playing: boolean): void {

@@ -45,7 +45,7 @@ const sendLine = (text, time, hookKey = "H1", hook = "KiriKiriZ2") => {
 
 const context = await chromium.launchPersistentContext("", {
   headless: false,
-  args: ["--headless=new", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run", "--no-default-browser-check"],
+  args: ["--headless=new", "--mute-audio", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run", "--no-default-browser-check"],
 });
 
 // Mock the Google Translate endpoint (used by the reader's per-line machine translation).

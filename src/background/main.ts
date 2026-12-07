@@ -11,17 +11,23 @@ import type {
   FrequencyInfo,
   JimakuResponse,
   KanjiInfo,
+  JitenResponse,
   LookupResult,
   LrclibHit,
   LrclibResponse,
   OnlineResponse,
   TranslateResponse,
   AiTranslateResponse,
+  CleanSubsResponse,
   ResolveFormsResponse,
+  BulkFreqResponse,
   GeminiModelsResponse,
+  WordsetProgress,
 } from "../common/types";
 import { translateText } from "./translate";
 import { aiTranslate, listGeminiModels } from "./aiTranslate";
+import { cleanSubsChunk } from "./cleanSubs";
+import { syncWords, syncWordsets, verifyKey } from "./jiten";
 import { normalizeLang } from "../lib/tokenizer";
 import { loadSettings, mergeMined } from "../lib/storage";
 import { expressionsExist, formsExist, getMediaDataUrl, lookupFrequencies, lookupKanji, lookupPitch, lookupTerms, getTagsForDict } from "../lib/yomitan/db";
@@ -29,6 +35,7 @@ import { deinflect } from "../lib/deinflect";
 import type { TermRecord } from "../lib/yomitan/types";
 import { addCard, proxy as ankiProxy } from "../lib/anki/ankiconnect";
 import { isNewerVersion } from "../lib/version";
+import "./aiSubs"; // AI subtitles: 16× capture windows + speech-to-text proxy (own message listener)
 
 // Dictionary lookups + audio run here (not the content script) so cross-origin
 // fetches use the extension's host_permissions instead of the page's CORS rules,
@@ -57,6 +64,12 @@ chrome.runtime.onMessage.addListener((msg: BgRequest, _sender, sendResponse) => 
     ankiProxy(msg.action, msg.params ?? {})
       .then((result) => sendResponse({ ok: true, result } satisfies AnkiProxyResponse))
       .catch((e) => sendResponse({ ok: false, error: String(e?.message ?? e) } satisfies AnkiProxyResponse));
+    return true;
+  }
+  if (msg?.type === "jiten") {
+    (msg.action === "verify" ? verifyKey() : syncWords())
+      .then((result) => sendResponse({ ok: true, result } satisfies JitenResponse))
+      .catch((e) => sendResponse({ ok: false, error: String(e?.message ?? e) } satisfies JitenResponse));
     return true;
   }
   if (msg?.type === "ankiScreenshot") {
@@ -101,6 +114,12 @@ chrome.runtime.onMessage.addListener((msg: BgRequest, _sender, sendResponse) => 
       .catch((e) => sendResponse({ ok: false, error: String(e?.message ?? e) } satisfies ResolveFormsResponse));
     return true; // async response
   }
+  if (msg?.type === "bulkFreq") {
+    bulkFreq(msg.terms ?? [])
+      .then((freqs) => sendResponse({ ok: true, freqs } satisfies BulkFreqResponse))
+      .catch((e) => sendResponse({ ok: false, error: String(e?.message ?? e) } satisfies BulkFreqResponse));
+    return true; // async response
+  }
   if (msg?.type === "hasTerms") {
     expressionsExist(msg.terms ?? [])
       .then((found) => sendResponse({ ok: true, found }))
@@ -117,6 +136,12 @@ chrome.runtime.onMessage.addListener((msg: BgRequest, _sender, sendResponse) => 
     aiTranslate({ sentence: msg.sentence, word: msg.word, title: msg.title, context: msg.context })
       .then((text) => sendResponse({ ok: true, text } satisfies AiTranslateResponse))
       .catch((e) => sendResponse({ ok: false, error: String(e?.message ?? e) } satisfies AiTranslateResponse));
+    return true; // async response
+  }
+  if (msg?.type === "cleanSubs") {
+    cleanSubsChunk(msg.text, msg.lang, msg.title)
+      .then((text) => sendResponse({ ok: true, text } satisfies CleanSubsResponse))
+      .catch((e) => sendResponse({ ok: false, error: String(e?.message ?? e) } satisfies CleanSubsResponse));
     return true; // async response
   }
   if (msg?.type === "geminiModels") {
@@ -144,6 +169,21 @@ chrome.runtime.onMessage.addListener((msg: BgRequest, _sender, sendResponse) => 
     return true;
   }
   return false;
+});
+
+// Jiten word-set import — a long crawl (first run ~6k requests / tens of minutes), so it runs on
+// a Port: the dashboard gets progress messages on the same connection instead of one long fetch.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "jiten") return;
+  port.onMessage.addListener((msg: { action: "syncSets"; slugs?: string[] }) => {
+    if (msg?.action !== "syncSets") return;
+    const report = (m: { progress?: WordsetProgress; ok?: boolean; error?: string; total?: number }) => {
+      try { port.postMessage(m); } catch { /* dashboard closed mid-crawl — keep going, per-set skip makes it resumable */ }
+    };
+    syncWordsets(msg.slugs, (p) => report({ progress: p }))
+      .then((r) => report({ ok: true, total: r.total }))
+      .catch((e) => report({ ok: false, error: String(e?.message ?? e) }));
+  });
 });
 
 // ============================================================ update check
@@ -692,6 +732,26 @@ function bufToB64(buf: ArrayBuffer): string {
  * segments: keep only the runs of morphemes that are actually words. Deinflection lives here
  * because the rule table is background-only (it never ships in the content bundle).
  */
+/**
+ * Frequency ranks for a whole episode's candidate list in one round-trip.
+ *
+ * The single-word path (`lookup`) already reports frequencies, but the curator needs several
+ * thousand at once and a message per word would be unusable. Keeps the BEST (lowest) rank per
+ * term, matching what the look-up popup and the mined card's Frequency field show.
+ */
+async function bulkFreq(terms: string[]): Promise<{ term: string; value: number; display: string }[]> {
+  const uniq = [...new Set(terms.filter(Boolean))];
+  if (!uniq.length) return [];
+  const rows = await lookupFrequencies(uniq);
+  const best = new Map<string, { term: string; value: number; display: string }>();
+  for (const r of rows) {
+    if (!Number.isFinite(r.value)) continue;
+    const cur = best.get(r.expression);
+    if (!cur || r.value < cur.value) best.set(r.expression, { term: r.expression, value: r.value, display: r.display });
+  }
+  return [...best.values()];
+}
+
 async function resolveForms(forms: string[]): Promise<{ form: string; dict: string }[]> {
   const uniq = [...new Set(forms.filter(Boolean))];
   if (!uniq.length) return [];

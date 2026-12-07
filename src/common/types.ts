@@ -21,7 +21,12 @@ export interface SubtitleTrack {
   lang: string;
   /** "target" = language being learned, "secondary" = translation. */
   role: "target" | "secondary";
-  source: "file" | "youtube" | "jimaku" | "mt" | "lrclib";
+  /** "ai" = speech-to-text from the video's audio (AI subtitles, content/aisubs). */
+  source: "file" | "youtube" | "jimaku" | "mt" | "lrclib" | "ai";
+  /** When set, this track is an LLM-cleaned derivative of `source === "youtube"` ASR captions:
+   *  same timing (per-cue, mapped back onto the ASR cues) with LLM-restored punctuation/fixed
+   *  text. Persisted like a file track (source stays "youtube" so persistTrack keeps it). */
+  cleaned?: boolean;
   cues: Cue[];
 }
 
@@ -207,6 +212,10 @@ export interface Settings {
   /** Auto-detect the show + episode on an anime page and load the matching Jimaku subtitle
    *  automatically (no panel needed). Requires jimakuApiKey; no-op without it. */
   jimakuAutoLoad: boolean;
+
+  // ---- Jiten (jiten.moe) known-words sync ----
+  /** API key from jiten.moe (account settings → API keys). "" = not set. */
+  jitenApiKey: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -270,6 +279,7 @@ export const DEFAULT_SETTINGS: Settings = {
   audioGoogleTts: true,
   jimakuApiKey: "",
   jimakuAutoLoad: true,
+  jitenApiKey: "",
 };
 
 // ---------------------------------------------------------------------------
@@ -286,6 +296,8 @@ export type BgRequest =
   | { type: "ankiMine"; card: AnkiMinePayload }
   // ---- Jimaku (jimaku.cc subtitle search) ----
   | { type: "jimaku"; action: "search" | "files" | "download"; query?: string; entryId?: number; url?: string; anilistId?: number }
+  // ---- Jiten (jiten.moe) known-words sync; the key is read from settings in the background ----
+  | { type: "jiten"; action: "verify" | "sync" }
   // ---- LRCLIB lyrics search (time-synced song lyrics; no key) ----
   | { type: "lrclib"; action: "search"; q?: string; trackName?: string; artistName?: string }
   // ---- resolve an AniList/MAL id → canonical AniList id + its romaji/native/synonym
@@ -297,10 +309,14 @@ export type BgRequest =
   | { type: "resolveForms"; forms: string[] }
   // ---- dictionary-assisted token merging: which expressions exist? ----
   | { type: "hasTerms"; terms: string[] }
+  // ---- batch frequency ranks for the bulk-mining curator (one call for a whole episode) ----
+  | { type: "bulkFreq"; terms: string[] }
   // ---- machine translation for the secondary line (provider/key read from settings) ----
   | { type: "translate"; texts: string[]; from: string; to: string }
   // ---- translate ONE mined line (provider/prompt/context read from settings) ----
   | { type: "aiTranslate"; sentence: string; word: string; title: string; context: string }
+  // ---- clean up a chunk of auto-generated captions with the LLM (provider read from settings) ----
+  | { type: "cleanSubs"; text: string; lang: string; title: string }
   // ---- list Gemini models for the options dropdown ----
   | { type: "geminiModels"; key: string }
   // ---- auto-sync mined tracking from the deck on startup ----
@@ -313,11 +329,38 @@ export type UpdateCheckResponse =
   | { ok: true; updateAvailable: boolean; latest: string | null; current: string; url: string }
   | { ok: false; error: string };
 export type BgResponse = { ok: true; result: LookupResult } | { ok: false; error: string };
+/** Bookkeeping for the last successful Jiten sync (persisted under tnm:jiten:sync). */
+export interface JitenSyncState {
+  at: number; // epoch ms
+  total: number;
+  /** MASTERED + MATURE → KNOWN. */
+  known: number;
+  /** YOUNG → LEARNING. */
+  learning: number;
+  /** BLACKLISTED → IGNORED. */
+  ignored: number;
+}
+/** verify → { valid: true }; sync → what the import applied (also persisted as the sync state). */
+export type JitenResponse =
+  | { ok: true; result: { valid: true } | JitenSyncState }
+  | { ok: false; error: string };
+/** Progress message for the word-set crawl (port name "jiten"). */
+export interface WordsetProgress {
+  slug: string;
+  label: string;
+  done: number;
+  total: number;
+}
 export type DictMediaResponse = { ok: true; dataUrl: string | null } | { ok: false; error: string };
 export type HasTermsResponse = { ok: true; found: { expression: string; reading: string }[] } | { ok: false; error: string };
 export type ResolveFormsResponse = { ok: true; resolved: { form: string; dict: string }[] } | { ok: false; error: string };
+/** Best (lowest) frequency rank per term; terms with no rank are simply absent. */
+export type BulkFreqResponse =
+  | { ok: true; freqs: { term: string; value: number; display: string }[] }
+  | { ok: false; error: string };
 export type TranslateResponse = { ok: true; texts: string[] } | { ok: false; error: string };
 export type AiTranslateResponse = { ok: true; text: string } | { ok: false; error: string };
+export type CleanSubsResponse = { ok: true; text: string } | { ok: false; error: string };
 export type GeminiModelsResponse = { ok: true; models: string[] } | { ok: false; error: string };
 
 /** One LRCLIB match. `syncedLyrics` is an LRC string ([mm:ss.xx] lines); null when only

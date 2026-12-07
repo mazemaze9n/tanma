@@ -387,3 +387,32 @@ export function parseYoutubeTimedText(body: string, lang?: string): Cue[] {
 
 // Exposed for unit tests (DOM-free helpers).
 export const __test = { cleanText, decodeEntities, endsWithDelimiter, joinFragments, mergeAlike, mergeSameSpan, trimOverlaps, normaliseAllCaps, finalize, spokenSeconds, isPunctuated, mergeByGap };
+
+/**
+ * After LLM text-cleanup, a cue may now END with a completed sentence partway through (the
+ * model restored 。！？ that the raw ASR lacked), or contain several. Split those into one
+ * cue per sentence, sharing the cue's [start,end] proportionally to sentence length — same
+ * idea as splitLongCues above, but driven by restored punctuation instead of cue length.
+ * Cues that don't end mid-sentence pass through untouched.
+ */
+export function splitCleanedCues(cues: Cue[]): Cue[] {
+  const out: Cue[] = [];
+  for (const c of cues) {
+    const parts = splitSentences(c.text);
+    if (parts.length < 2) {
+      out.push(c);
+      continue;
+    }
+    const dur = c.end - c.start;
+    const lens = parts.map((p) => p.replace(/\s/g, "").length || 1);
+    const total = lens.reduce((a, b) => a + b, 0);
+    let t = c.start;
+    parts.forEach((p, i) => {
+      const end = i === parts.length - 1 ? c.end : t + (dur * lens[i]) / total;
+      out.push({ id: 0, start: t, end, text: p });
+      t = end;
+    });
+  }
+  out.forEach((x, i) => (x.id = i));
+  return out;
+}

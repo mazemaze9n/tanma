@@ -31,7 +31,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 const context = await chromium.launchPersistentContext("", {
   headless: false,
-  args: ["--headless=new", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run"],
+  args: ["--headless=new", "--mute-audio", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run"],
 });
 await context.addInitScript(() => {
   window.__cmds = [];

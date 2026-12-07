@@ -31,7 +31,7 @@ const hidden = (page) => page.locator(".TnmBar").evaluate((el) => el.classList.c
 
 const context = await chromium.launchPersistentContext("", {
   headless: false,
-  args: ["--headless=new", "--autoplay-policy=no-user-gesture-required", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run"],
+  args: ["--headless=new", "--mute-audio", "--autoplay-policy=no-user-gesture-required", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run"],
 });
 
 try {

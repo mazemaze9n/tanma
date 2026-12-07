@@ -22,8 +22,30 @@ async function bootApp(): Promise<void> {
   await instance.start().catch((e: unknown) => console.error("[tnm] failed to start:", e));
 }
 
-if (isTopFrame()) {
+// AI-subtitle capture window (opened by the background, plays a slice at 16×): it only
+// stores audio — never boot the overlay app there.
+const IS_AUDIO_WORKER = /(^|\.)youtube\.com$/.test(location.hostname) && location.hash.includes("tnm-audiodl=");
+
+if (IS_AUDIO_WORKER) {
+  void import("./aisubs/worker").then((m) => m.runWorker());
+} else if (isTopFrame()) {
   bootApp();
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+    // AI subtitles entry point ({source:"tnm-cmd", cmd:"aiSubsStart"|"aiSubsStop"}); the driver
+    // loads lazily on first use.
+    window.addEventListener("message", (e) => {
+      const d = e.data as { source?: string; cmd?: string } | null;
+      if (e.source !== window || d?.source !== "tnm-cmd" || !d.cmd?.startsWith("aiSubs")) return;
+      console.info(`[tnm-aisubs] command received: ${d.cmd}`);
+      if (!chrome.runtime?.id) {
+        console.warn("[tnm-aisubs] this tab is running an old copy of the extension (it was reloaded): reload the tab.");
+        return;
+      }
+      import("./aisubs/commands")
+        .then((m) => m.handleAiSubsCommand(e.data))
+        .catch((err: unknown) => console.warn("[tnm-aisubs] command failed:", err, "— if the extension was just reloaded, reload this tab."));
+    });
+  }
 } else if (document.querySelector("video")) {
   bootApp();
 } else {

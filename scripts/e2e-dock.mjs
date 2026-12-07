@@ -33,7 +33,7 @@ const rectOf = (page, sel) => page.evaluate((s) => { const e = document.querySel
 
 const context = await chromium.launchPersistentContext("", {
   headless: false,
-  args: ["--headless=new", "--autoplay-policy=no-user-gesture-required", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run", "--no-default-browser-check", "--window-size=1600,900"],
+  args: ["--headless=new", "--mute-audio", "--autoplay-policy=no-user-gesture-required", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run", "--no-default-browser-check", "--window-size=1600,900"],
 });
 
 try {

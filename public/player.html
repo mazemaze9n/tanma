@@ -10,6 +10,13 @@
         font-family: "Inter", system-ui, sans-serif; color: #f3f3f7; }
       #tnm-player { position: fixed; inset: 0; width: 100vw; height: 100vh; background: #000; outline: none; }
 
+      /* Cover art (shown when the media is audio-only — an audiobook's <video> paints no frame). */
+      #cover-art { position: fixed; inset: 0; z-index: 1; display: none; align-items: center;
+        justify-content: center; pointer-events: none; }
+      #cover-art.-show { display: flex; }
+      #cover-art img { max-width: 80vmin; max-height: 80vmin; object-fit: contain;
+        border-radius: 10px; box-shadow: 0 10px 48px rgba(0,0,0,.6); background: #14161c; }
+
       /* Centered chooser shown until media is loaded. */
       #drop { position: fixed; inset: 0; z-index: 2000; display: flex; flex-direction: column;
         align-items: center; justify-content: center; gap: 18px; text-align: center;
@@ -57,13 +64,13 @@
       .ptime { font: 600 13px/1 "Inter", system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #e6e6e6; }
       .spacer { flex: 1; }
 
-      /* Embedded-subtitle track picker (appears after extracting from an MKV). */
-      #sub-selector { display: none; align-items: center; gap: 8px; font: 600 12px/1.2 "Inter", system-ui, sans-serif; }
-      #sub-selector.-show { display: flex; }
-      #sub-selector .lbl { color: #cfcfd6; }
-      #sub-track { background: rgba(40,42,52,.92); color: #f3f3f7; border: 1px solid rgba(255,255,255,.18); border-radius: 8px;
+      /* Embedded-subtitle + audiobook-chapter pickers (appear after loading an .mkv / .m4b). */
+      #sub-selector, #chapter-selector { display: none; align-items: center; gap: 8px; font: 600 12px/1.2 "Inter", system-ui, sans-serif; }
+      #sub-selector.-show, #chapter-selector.-show { display: flex; }
+      #sub-selector .lbl, #chapter-selector .lbl { color: #cfcfd6; white-space: nowrap; }
+      #sub-track, #chapters { background: rgba(40,42,52,.92); color: #f3f3f7; border: 1px solid rgba(255,255,255,.18); border-radius: 8px;
         padding: 4px 8px; font: inherit; max-width: 320px; cursor: pointer; }
-      #sub-track:focus { outline: none; border-color: var(--accent); }
+      #sub-track:focus, #chapters:focus { outline: none; border-color: var(--accent); }
 
       /* Translucent overlay while dragging files anywhere over the window. */
       #dragmask { position: fixed; inset: 0; z-index: 2300; display: none; align-items: center; justify-content: center;
@@ -76,6 +83,10 @@
   </head>
   <body>
     <video id="tnm-player" playsinline></video>
+
+    <!-- Embedded cover art for audio-only media (no frames are ever painted → otherwise black).
+         Sits above the <video> but under the overlay UI; ignores clicks so the video keeps them. -->
+    <div id="cover-art"><img id="cover-art-img" alt="" /></div>
 
     <div id="big-play"></div>
 
@@ -91,6 +102,7 @@
         </div>
         <span id="c-time" class="ptime">0:00 / 0:00</span>
         <div class="spacer"></div>
+        <div id="chapter-selector"><span class="lbl">Chapters</span><select id="chapters"></select></div>
         <div id="sub-selector"><span class="lbl">Subs</span><select id="sub-track"></select></div>
         <button id="c-fs" class="pbtn" title="Fullscreen (f)"></button>
       </div>
@@ -105,13 +117,14 @@
         <button class="primary" id="pick-video">Choose video / audio</button>
         <button class="ghost" id="pick-sub">Choose subtitles</button>
       </div>
-      <div class="exts">video: mp4 · webm · ogg · mov · m4v &nbsp;|&nbsp; audio: mp3 · m4a · wav &nbsp;|&nbsp; subs: srt · ass · vtt</div>
+      <div class="exts">video: mp4 · webm · ogg · mov · m4v &nbsp;|&nbsp; audio: mp3 · m4a · <b>m4b</b> · wav · mka &nbsp;|&nbsp; subs: srt · ass · vtt</div>
       <div class="exts">drop an <b>.mkv</b> and its embedded subtitles are extracted automatically (even if the video won't play)</div>
+      <div class="exts">drop an <b>.m4b</b> audiobook and its chapters appear in the bottom bar — click a chapter to jump to it</div>
     </div>
 
     <div id="dragmask">Drop to load</div>
 
-    <input id="video-input" class="hidden-file" type="file" accept="video/*,audio/*,.mkv,.m4v,.ogv" />
+    <input id="video-input" class="hidden-file" type="file" accept="video/*,audio/*,.mkv,.m4v,.ogv,.m4b,.mka,.m4r" />
     <input id="sub-input" class="hidden-file" type="file" accept=".srt,.vtt,.ass,.ssa,.txt" />
 
     <script type="module" src="assets/player.js"></script>

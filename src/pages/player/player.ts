@@ -4,6 +4,7 @@
 // VideoManager attaches the overlay to this page's <video>.
 import { App } from "../../content/app";
 import { extractMkvSubtitles, pickBestSubtitleTrack, type MkvSubtitleTrack } from "../../lib/parsers/mkv";
+import { extractMp4Chapters, extractMp4CoverArt, type Chapter } from "../../lib/parsers/mp4";
 import { loadSettings } from "../../lib/storage";
 import { applyAccentVars } from "../../lib/theme";
 
@@ -11,9 +12,10 @@ import { applyAccentVars } from "../../lib/theme";
 loadSettings().then((s) => applyAccentVars(document.documentElement, s.accent || "#ff9345")).catch(() => {});
 
 const VIDEO_RE = /\.(mp4|m4v|webm|ogv|ogg|mov|mkv|avi|ts|mpe?g)$/i;
-const AUDIO_RE = /\.(mp3|m4a|aac|flac|wav|oga|opus)$/i;
+const AUDIO_RE = /\.(mp3|m4a|m4b|m4r|mka|aac|flac|wav|oga|opus)$/i;
 const SUB_RE = /\.(srt|vtt|ass|ssa|txt)$/i;
 const MATROSKA_RE = /\.(mkv|mka)$/i; // try embedded-subtitle extraction for these (webm is almost always just video)
+const AUDIBLE_RE = /\.(aax|aaxc)$/i; // DRM-encrypted — never decodable in a browser (see handleFiles)
 const isMedia = (name: string) => VIDEO_RE.test(name) || AUDIO_RE.test(name);
 
 const app = new App();
@@ -160,8 +162,13 @@ app.onTrackChange = (track) => {
 // ---- media loading ----
 let mediaUrl = "";
 let audioWarned = false; // one-shot "no audio decoding" hint (see the timeupdate listener)
+/** Bumped per load; a slow chapter/cover extraction from the PREVIOUS file must not repopulate
+ *  the UI over the new one (the reads are async and can outlive loadMedia). */
+let mediaToken = 0;
 function loadMedia(file: File): void {
   hideTrackSelector(); // a new media source supersedes any previous embedded-track list
+  hideChapters();
+  hideCover();
   if (mediaUrl) URL.revokeObjectURL(mediaUrl);
   mediaUrl = URL.createObjectURL(file);
   video.src = mediaUrl;
@@ -173,10 +180,93 @@ function loadMedia(file: File): void {
   document.title = `${file.name} — TANMA! Player`;
   drop.classList.add("-hidden");
   showUi();
+  const token = ++mediaToken;
+  void loadChapters(file, token); // background: populates the chapter picker when the file has any
+  void loadCover(file, token); // background: shows embedded art for audio-only files
 }
+
+// ---- chapters (.m4b/.m4a audiobooks — see lib/parsers/mp4) ----
+let chapters: Chapter[] = [];
+const chapterSelector = $<HTMLDivElement>("chapter-selector");
+const chapterSel = $<HTMLSelectElement>("chapters");
+async function loadChapters(file: File, token: number): Promise<void> {
+  try {
+    const got = await extractMp4Chapters(file);
+    if (token !== mediaToken) return; // a newer media load superseded this one
+    chapters = got;
+  } catch (e) {
+    console.warn("[tnm-player] chapter extraction failed:", e);
+    chapters = [];
+  }
+  if (!chapters.length) return;
+  chapterSel.replaceChildren(
+    ...chapters.map((c, i) => {
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = `${c.title || `Chapter ${i + 1}`} · ${fmt(c.start)}`;
+      return opt;
+    }),
+  );
+  chapterSelector.classList.add("-show");
+}
+function hideChapters(): void {
+  chapters = [];
+  chapterSelector.classList.remove("-show");
+}
+/** Keep the picker on the chapter currently playing (it doubles as a "where am I" display). */
+function reflectChapter(): void {
+  if (!chapters.length) return;
+  let i = 0;
+  while (i + 1 < chapters.length && chapters[i + 1].start <= video.currentTime) i++;
+  chapterSel.value = String(i);
+}
+chapterSel.addEventListener("change", () => {
+  const c = chapters[Number(chapterSel.value)];
+  if (c) video.currentTime = c.start;
+});
+
+// ---- cover art (see lib/parsers/mp4) ----
+// An audio-only source never renders a frame, so the player is a black void. Chrome keeps
+// showing a <video> poster while paused, but during playback of audio-only content it does
+// not — so the art lives on its own layer, shown exactly when the media has no video track.
+const coverArt = $<HTMLDivElement>("cover-art");
+const coverImg = $<HTMLImageElement>("cover-art-img");
+let coverUrl = "";
+async function loadCover(file: File, token: number): Promise<void> {
+  try {
+    const art = await extractMp4CoverArt(file);
+    if (token !== mediaToken) return;
+    if (!art || !art.bytes.length) return;
+    URL.revokeObjectURL(coverUrl);
+    // Copy into a fresh ArrayBuffer — the parser's subarray view carries ArrayBufferLike,
+    // which Blob rejects for SharedArrayBuffer-safety reasons.
+    const buf = art.bytes.slice().buffer as ArrayBuffer;
+    coverUrl = URL.createObjectURL(new Blob([buf], { type: art.mime }));
+    coverImg.src = coverUrl;
+    reflectCover();
+  } catch (e) {
+    console.warn("[tnm-player] cover-art extraction failed:", e);
+  }
+}
+function reflectCover(): void {
+  const audioOnly = !!video.src && video.videoWidth === 0;
+  coverArt.classList.toggle("-show", audioOnly && !!coverUrl);
+}
+function hideCover(): void {
+  if (coverUrl) URL.revokeObjectURL(coverUrl);
+  coverUrl = "";
+  coverImg.removeAttribute("src");
+  coverArt.classList.remove("-show");
+}
+video.addEventListener("loadedmetadata", reflectCover);
 
 function handleFiles(files: FileList | File[]): void {
   const arr = Array.from(files);
+  // Audible's .aax/.aaxc are the same MP4 container but DRM-encrypted; the codec never
+  // initializes and the user gets a cryptic codec error — name the real problem instead.
+  if (arr.some((f) => AUDIBLE_RE.test(f.name))) {
+    status("Audible files (.aax/.aaxc) are DRM-encrypted and can't be played in a browser — convert them to .m4b first (e.g. with Libation or audible-cli).");
+  }
   const media = arr.find((f) => isMedia(f.name));
   const sub = arr.find((f) => SUB_RE.test(f.name));
   if (media) loadMedia(media);
@@ -285,6 +375,7 @@ function reflectProgress(): void {
   try { if (video.buffered.length) buf = video.buffered.end(video.buffered.length - 1); } catch { /* not ready */ }
   sbBuffered.style.width = `${d ? (buf / d) * 100 : 0}%`;
   timeEl.textContent = `${fmt(c)} / ${fmt(d)}`;
+  reflectChapter();
 }
 function reflectVolume(): void {
   volSlider.value = String(video.muted ? 0 : video.volume);

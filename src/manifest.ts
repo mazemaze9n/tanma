@@ -26,6 +26,16 @@ export const manifest: ManifestV3 = {
       world: "MAIN",
       all_frames: false,
     },
+    {
+      // AI subtitles: copies YouTube's audio SourceBuffer bytes when armed (otherwise keeps only
+      // each buffer's tiny init segment), and always wraps fetch (pass-through) to snapshot the
+      // player's latest SABR request for the direct download. Must run before the player builds MSE.
+      matches: ["*://*.youtube.com/*"],
+      js: ["assets/youtube-audio.js"],
+      run_at: "document_start",
+      world: "MAIN",
+      all_frames: false,
+    },
   ],
   background: {
     service_worker: "assets/background.js",
@@ -39,7 +49,9 @@ export const manifest: ManifestV3 = {
     page: "options.html",
     open_in_tab: true,
   },
-  permissions: ["storage"],
+  // unlimitedStorage: the Jiten word-set import can hold ~600k+ words (~20 MB), past the
+  // default 10 MB chrome.storage.local quota.
+  permissions: ["storage", "unlimitedStorage"],
   host_permissions: [
     "https://jisho.org/*",
     "https://*.wiktionary.org/*",

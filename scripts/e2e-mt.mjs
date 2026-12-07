@@ -34,7 +34,7 @@ const check = (n, ok, extra = "") => { console.log(`${ok ? "  ✅" : "  ❌"} ${
 
 const context = await chromium.launchPersistentContext("", {
   headless: false,
-  args: ["--headless=new", "--autoplay-policy=no-user-gesture-required", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run", "--no-default-browser-check"],
+  args: ["--headless=new", "--mute-audio", "--autoplay-policy=no-user-gesture-required", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run", "--no-default-browser-check"],
 });
 
 // Mock Google's translate endpoint (the background service worker fetches it). The response

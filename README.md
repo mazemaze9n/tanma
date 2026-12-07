@@ -82,12 +82,14 @@ type via **AnkiConnect** — cards go to *your own* local Anki (no cloud account
 - **Song lyrics** — LRCLIB synced lyrics.
 - **Import** — your own `.srt` / `.vtt` / `.ass`.
 - **Local player** — drop a video + subtitle (or an `.mkv` with embedded subs); Netflix-style controls.
+- **Audiobooks** — `.m4b` / `.m4a` / `.m4r` / `.mka` audio, with chapter navigation and the embedded cover art read straight out of the container.
 
 ### 🎛️ Control & tune
 - **Subtitle browser** — every line: click to seek, search, ⭐ bookmark, ✓ mined.
 - **Timing offset** — per-video nudge, or one-click sync to the current line.
 - **Pause modes** — per line, or only when you look a word up.
 - **Dashboard** — stats, accent colour, per-site rules, backup/restore.
+- **Jiten sync** — pull your [jiten.moe](https://jiten.moe) vocabulary in as known/learning words (API key).
 - **Update alerts** — toolbar badge + popup button when a new release ships.
 
 <div align="center"><img src="web_doc/preview/dashboard.png" width="520" alt="Anki mining settings in the dashboard" /></div>

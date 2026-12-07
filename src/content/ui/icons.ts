@@ -37,6 +37,17 @@ export const icons = {
   check: () => svg(`<path ${stroke} d="M20 6 9 17l-5-5"/>`),
   power: () =>
     svg(`<path ${stroke} d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>`),
+  sparkle: () =>
+    svg(
+      `<path ${stroke} d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path ${stroke} d="M19 15l.9 2.4L22 18l-2.1.7L19 21l-.9-2.3L16 18l2.1-.6z"/>`,
+    ),
+  // speech bubble with a waveform: AI subtitles (speech-to-text)
+  aiSubs: () =>
+    svg(
+      `<path ${stroke} d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/><path ${stroke} d="M9 10v4M12 8.5v7M15 10v4"/>`,
+    ),
+  spinner: () =>
+    svg(`<path ${stroke} d="M12 3a9 9 0 1 1-6.4 2.6"/>`),
   star: () =>
     svg(
       `<path ${fill} d="m12 17.3-6.2 3.7 1.6-7-5.4-4.7 7.1-.6L12 2l2.9 6.7 7.1.6-5.4 4.7 1.6 7z"/>`,
@@ -71,4 +82,7 @@ export const icons = {
   // stacked layers: the mining queue itself
   stack: () =>
     svg(`<path ${stroke} d="m12 3 9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/>`),
+  // funnel: sift the whole episode down to the words worth mining (bulk-mine curator)
+  funnel: () =>
+    svg(`<path ${stroke} d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/>`),
 };

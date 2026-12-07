@@ -14,7 +14,7 @@ const check = (n, ok, extra = "") => { console.log(`${ok ? "  ✅" : "  ❌"} ${
 const context = await chromium.launchPersistentContext("", {
   headless: false,
   acceptDownloads: true,
-  args: ["--headless=new", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run", "--no-default-browser-check"],
+  args: ["--headless=new", "--mute-audio", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run", "--no-default-browser-check"],
 });
 
 try {

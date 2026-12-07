@@ -29,7 +29,7 @@ const check = (n, ok) => { console.log(`${ok ? "  ✅" : "  ❌"} ${n}`); if (!o
 
 const context = await chromium.launchPersistentContext("", {
   headless: false,
-  args: ["--headless=new", "--autoplay-policy=no-user-gesture-required", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run", "--no-default-browser-check"],
+  args: ["--headless=new", "--mute-audio", "--autoplay-policy=no-user-gesture-required", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run", "--no-default-browser-check"],
 });
 
 const seekToCue = (page) => page.evaluate(async () => { const v = document.querySelector("video"); try { await v.play().catch(() => {}); } catch {} v.currentTime = 2.0; });

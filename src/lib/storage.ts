@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type KnownStatus, type QueuedMine, type Settings, type SubtitleTrack } from "../common/types";
+import { DEFAULT_SETTINGS, type JitenSyncState, type KnownStatus, type QueuedMine, type Settings, type SubtitleTrack } from "../common/types";
 import { normalizeLang } from "./tokenizer";
 
 /** GLOBAL settings record — Anki/dictionary config that should be the same on every site. */
@@ -153,6 +153,10 @@ export async function saveQueue(mediaKey: string, items: QueuedMine[]): Promise<
 
 export class KnownWordsStore {
   private map = new Map<string, KnownStatus>();
+  /** Words imported from Jiten word sets (names, places… ~600k). Kept apart from `map` so user
+   *  clicks and the tracked-vocab sync keep persisting a small record; consulted only as a
+   *  fallback in get(). */
+  private setWords = new Map<string, KnownStatus>();
   private lang: string;
   private listeners = new Set<Listener<KnownWordsStore>>();
 
@@ -165,17 +169,39 @@ export class KnownWordsStore {
     const got = await area().get(key);
     const obj: Record<string, KnownStatus> = got[key] ?? {};
     this.map = new Map(Object.entries(obj));
+    await this.loadWordsets();
     // React to edits from other tabs / the popup.
     chrome.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName !== "local" || !changes[key]) return;
-      const next: Record<string, KnownStatus> = changes[key].newValue ?? {};
-      this.map = new Map(Object.entries(next));
-      this.emit();
+      if (areaName !== "local") return;
+      if (changes[key]) {
+        const next: Record<string, KnownStatus> = changes[key].newValue ?? {};
+        this.map = new Map(Object.entries(next));
+        this.emit();
+      }
+      // A word-set import finished (background writes the index last) → re-merge in the background.
+      if (changes[wordsetMetaKey(this.lang)]) void this.loadWordsets().then(() => this.emit());
     });
   }
 
+  /** Merge every stored word-set doc into `setWords`. Mastered (KNOWN) sets are merged after
+   *  blacklisted ones so they win for words that sit in two sets. */
+  private async loadWordsets(): Promise<void> {
+    const meta = await loadWordsetMeta(this.lang);
+    const merged = new Map<string, KnownStatus>();
+    if (meta?.sets.length) {
+      const docs = await area().get(meta.sets.map((s) => wordsetKey(this.lang, s.slug)));
+      const ordered = [...meta.sets].sort((a, b) => (a.state === 2 ? 1 : 0) - (b.state === 2 ? 1 : 0));
+      for (const s of ordered) {
+        const doc = docs[wordsetKey(this.lang, s.slug)] as WordsetDoc | undefined;
+        if (!doc?.words) continue;
+        for (const [w, st] of Object.entries(doc.words)) merged.set(w, st);
+      }
+    }
+    this.setWords = merged;
+  }
+
   get(dict: string): KnownStatus {
-    return this.map.get(dict) ?? "UNKNOWN";
+    return this.map.get(dict) ?? this.setWords.get(dict) ?? "UNKNOWN";
   }
 
   async set(dict: string, status: KnownStatus): Promise<void> {
@@ -185,10 +211,29 @@ export class KnownWordsStore {
     this.emit();
   }
 
-  /** Cycle UNKNOWN -> LEARNING -> KNOWN -> UNKNOWN (left-click). */
+  /** Bulk-apply statuses and persist ONCE. A Jiten sync touches thousands of words — going
+   *  through set() would rewrite the whole map to chrome.storage per word. */
+  async setMany(entries: Iterable<[string, KnownStatus]>): Promise<void> {
+    let changed = false;
+    for (const [dict, status] of entries) {
+      if (status === "UNKNOWN") {
+        if (this.map.delete(dict)) changed = true;
+      } else if (this.map.get(dict) !== status) {
+        this.map.set(dict, status);
+        changed = true;
+      }
+    }
+    if (changed) {
+      await this.persist();
+      this.emit();
+    }
+  }
+
+  /** Cycle UNKNOWN -> LEARNING -> KNOWN -> UNKNOWN (left-click). Word-set words (not in `map`)
+   *  cycle from UNKNOWN — so clicking a name starts at Learning, which overrides its Ignored. */
   async cycle(dict: string): Promise<KnownStatus> {
     const order: KnownStatus[] = ["UNKNOWN", "LEARNING", "KNOWN"];
-    const cur = this.get(dict);
+    const cur = this.map.get(dict) ?? "UNKNOWN";
     const idx = order.indexOf(cur === "IGNORED" ? "KNOWN" : cur);
     const next = order[(idx + 1) % order.length];
     await this.set(dict, next);
@@ -221,6 +266,62 @@ export class KnownWordsStore {
     for (const [k, v] of this.map) obj[k] = v;
     await area().set({ [knownKey(this.lang)]: obj });
   }
+}
+
+// Jiten (jiten.moe) sync bookkeeping — when the vocabulary was last imported and what it applied.
+export async function loadJitenSync(): Promise<JitenSyncState | null> {
+  const got = await area().get("tnm:jiten:sync");
+  return (got["tnm:jiten:sync"] as JitenSyncState) ?? null;
+}
+
+export async function saveJitenSync(state: JitenSyncState): Promise<void> {
+  await area().set({ "tnm:jiten:sync": state });
+}
+
+// --------------------------------------------------------------------------
+// Jiten word sets. Blacklisted/Mastered word SETS (e.g. the Names set, 349k words) never appear
+// in export-words — they're a separate layer on Jiten. Each subscribed set lands under its own
+// key (so a re-crawl rewrites just that set), and KnownWordsStore falls back to them in get():
+// they render like KNOWN / are skipped for mining, but don't count in the known-words stats.
+// --------------------------------------------------------------------------
+
+export const wordsetMetaKey = (lang: string) => `tnm:wordsets:${normalizeLang(lang)}`;
+export const wordsetKey = (lang: string, slug: string) => `tnm:wordsets:${normalizeLang(lang)}:${slug}`;
+
+/** Per-set doc under wordsetKey(lang, slug). Words maps word → status the set implies
+ *  (blacklisted → IGNORED, mastered → KNOWN). */
+export interface WordsetDoc {
+  state: 1 | 2; // Jiten WordSetState: 1 = Blacklisted, 2 = Mastered
+  words: Record<string, KnownStatus>;
+}
+
+/** Index doc under wordsetMetaKey(lang) — which sets are stored, and enough of Jiten's
+ *  subscription metadata to skip re-crawling a set whose content hasn't changed. */
+export interface WordsetMeta {
+  at: number;
+  sets: { setId: number; slug: string; state: 1 | 2; wordCount: number; formCount: number }[];
+}
+
+export async function loadWordsetMeta(lang: string): Promise<WordsetMeta | null> {
+  const got = await area().get(wordsetMetaKey(lang));
+  return (got[wordsetMetaKey(lang)] as WordsetMeta) ?? null;
+}
+
+export async function saveWordsetMeta(lang: string, meta: WordsetMeta): Promise<void> {
+  await area().set({ [wordsetMetaKey(lang)]: meta });
+}
+
+export async function loadWordsetDoc(lang: string, slug: string): Promise<WordsetDoc | null> {
+  const got = await area().get(wordsetKey(lang, slug));
+  return (got[wordsetKey(lang, slug)] as WordsetDoc) ?? null;
+}
+
+export async function saveWordsetDoc(lang: string, slug: string, doc: WordsetDoc): Promise<void> {
+  await area().set({ [wordsetKey(lang, slug)]: doc });
+}
+
+export async function deleteWordsetDoc(lang: string, slug: string): Promise<void> {
+  await area().remove(wordsetKey(lang, slug));
 }
 
 // --------------------------------------------------------------------------

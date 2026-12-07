@@ -19,7 +19,7 @@ const context = await chromium.launchPersistentContext("", {
   userAgent: UA,
   viewport: { width: 1366, height: 800 },
   args: [
-    "--headless=new",
+    "--headless=new", "--mute-audio",
     "--autoplay-policy=no-user-gesture-required",
     "--disable-blink-features=AutomationControlled",
     `--disable-extensions-except=${distDir}`,

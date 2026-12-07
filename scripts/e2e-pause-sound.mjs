@@ -1,4 +1,5 @@
-// Verifies pause-on-hover (pauseMode=onLookup) and the lookup pronounce button.
+// Verifies pause-on-LOOK-UP (pauseMode=onLookup) and the lookup pronounce button. Hovering a
+// study region deliberately does NOT pause any more — only opening a look-up does.
 // Run: node scripts/e2e-pause-sound.mjs
 import { chromium } from "playwright";
 import { createServer } from "node:http";
@@ -33,7 +34,7 @@ const paused = (page) => page.evaluate(() => document.querySelector("video").pau
 
 const context = await chromium.launchPersistentContext("", {
   headless: false,
-  args: ["--headless=new", "--autoplay-policy=no-user-gesture-required", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run"],
+  args: ["--headless=new", "--mute-audio", "--autoplay-policy=no-user-gesture-required", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run"],
 });
 
 try {
@@ -60,33 +61,37 @@ try {
   await page.locator(".tnm-token").first().waitFor({ timeout: 20000 });
 
   await page.waitForTimeout(300);
-  check("video is playing before hover", (await paused(page)) === false);
+  check("video is playing before any interaction", (await paused(page)) === false);
 
-  // Hover the subtitle → should pause.
+  // Hovering a study region must NOT pause. This used to pause, and was deliberately changed so
+  // you can read ahead and scroll the subtitle browser without the video stopping — hover now
+  // only keeps a transient popup alive (see onRegionEnter). Guarding the new behaviour.
   await page.locator(".TnmSubs__targetSubs").hover();
-  await page.waitForTimeout(150);
-  check("hovering subtitle pauses the video", (await paused(page)) === true);
+  await page.waitForTimeout(250);
+  check("hovering the subtitle does NOT pause", (await paused(page)) === false);
 
-  // Move away → should resume.
-  await page.mouse.move(3, 3);
-  await page.waitForTimeout(700);
-  check("leaving subtitle resumes the video", (await paused(page)) === false);
-
-  // Hover the subtitle browser → should also pause.
-  await page.evaluate(() => document.querySelector("video").play().catch(() => {}));
-  await page.waitForTimeout(150);
   await page.locator(".TnmBrowser").hover();
-  await page.waitForTimeout(150);
-  check("hovering subtitle browser pauses the video", (await paused(page)) === true);
+  await page.waitForTimeout(250);
+  check("hovering the subtitle browser does NOT pause", (await paused(page)) === false);
   await page.mouse.move(3, 3);
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(200);
 
-  // Hover a word → lookup popup opens and has the pronounce button.
-  await page.evaluate(() => document.querySelector("video").play().catch(() => {}));
-  await page.locator(".TnmSubs__targetSubs .tnm-token.-tnm-word").first().hover();
+  // An actual LOOK-UP is what pauses. hoverLookup is off by default (hold-to-look-up is the
+  // default hover), so drive it by clicking a word — deterministic and modifier-free.
+  const word = page.locator(".TnmSubs__targetSubs .tnm-token.-tnm-word").first();
+  await word.click();
   await page.locator(".tnm-lookup").waitFor({ state: "visible", timeout: 6000 });
-  check("lookup has a pronounce (sound) button", await page.locator(".tnm-lookup__speak").isVisible());
+  check("clicking a word opens the look-up", await page.locator(".tnm-lookup").isVisible());
+  await page.waitForTimeout(200);
+  check("opening a look-up pauses the video", (await paused(page)) === true);
+
+  check("look-up has a pronounce (sound) button", await page.locator(".tnm-lookup__speak").isVisible());
   await page.locator(".tnm-lookup__speak").click().catch(() => {}); // shouldn't throw
+
+  // Dismissing it resumes — otherwise pauseMode=onLookup would strand you paused.
+  await page.mouse.click(5, 5);
+  await page.waitForTimeout(700);
+  check("dismissing the look-up resumes the video", (await paused(page)) === false);
 
   await page.screenshot({ path: resolve(testDir, "e2e-pause-sound.png") });
 } catch (e) {
@@ -96,5 +101,5 @@ try {
   await context.close();
   server.close();
 }
-console.log(failures === 0 ? "\nPAUSE-ON-HOVER + SOUND: WORKING ✅" : `\n${failures} CHECK(S) FAILED ❌`);
+console.log(failures === 0 ? "\nPAUSE-ON-LOOKUP + SOUND: WORKING ✅" : `\n${failures} CHECK(S) FAILED ❌`);
 process.exit(failures === 0 ? 0 : 1);

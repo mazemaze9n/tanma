@@ -33,7 +33,7 @@ const shadowText = (page, sel) =>
 
 const context = await chromium.launchPersistentContext("", {
   headless: false,
-  args: ["--headless=new", "--autoplay-policy=no-user-gesture-required", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run", "--no-default-browser-check"],
+  args: ["--headless=new", "--mute-audio", "--autoplay-policy=no-user-gesture-required", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run", "--no-default-browser-check"],
 });
 
 try {
@@ -44,24 +44,27 @@ try {
   await page.locator(".TnmBar").waitFor({ state: "visible", timeout: 8000 });
 
   // Open the Jimaku panel — auto-detect should fire on open (no typing, no clicks).
+  // Scope every selector to .tnm-jimaku-anime: the Lyrics, Queue and Jimaku panels all reuse the
+  // .tnm-jimaku shell, so a bare .tnm-jimaku* matches three nodes (Playwright strict mode refuses,
+  // and querySelector would silently pick whichever is first in the layer).
   await page.locator('[data-tip="Find subtitles on jimaku.cc"]').click();
-  await page.locator(".tnm-jimaku").waitFor({ state: "visible", timeout: 4000 });
+  await page.locator(".tnm-jimaku-anime").waitFor({ state: "visible", timeout: 4000 });
 
   // The episode field is filled from ?ep=12.
   await page.waitForFunction(
-    () => document.getElementById("tnm-root")?.shadowRoot?.querySelector(".tnm-jimaku__ep")?.value === "12",
+    () => document.getElementById("tnm-root")?.shadowRoot?.querySelector(".tnm-jimaku-anime .tnm-jimaku__ep")?.value === "12",
     { timeout: 6000 },
   ).catch(() => {});
-  const ep = await page.evaluate(() => document.getElementById("tnm-root")?.shadowRoot?.querySelector(".tnm-jimaku__ep")?.value);
+  const ep = await page.evaluate(() => document.getElementById("tnm-root")?.shadowRoot?.querySelector(".tnm-jimaku-anime .tnm-jimaku__ep")?.value);
   check("episode auto-filled from ?ep=12", ep === "12", `(ep="${ep}")`);
 
   // Auto-detect ran a search by itself (no user input) → reaches the background, which
   // reports the missing key. That only happens if an AniList id or title was detected.
   await page.waitForFunction(
-    () => /api key/i.test(document.getElementById("tnm-root")?.shadowRoot?.querySelector(".tnm-jimaku__status")?.textContent || ""),
+    () => /api key/i.test(document.getElementById("tnm-root")?.shadowRoot?.querySelector(".tnm-jimaku-anime .tnm-jimaku__status")?.textContent || ""),
     { timeout: 8000 },
   ).catch(() => {});
-  const status = await shadowText(page, ".tnm-jimaku__status");
+  const status = await shadowText(page, ".tnm-jimaku-anime .tnm-jimaku__status");
   check("auto-detect ran a search on open (no user action)", /api key/i.test(status || ""), `(status="${status}")`);
 
   await page.screenshot({ path: resolve(testDir, "e2e-jimaku-detect.png") });

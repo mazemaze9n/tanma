@@ -1,3 +1,4 @@
+import { AISUBS_NAV, AISUBS_PANEL, setupAiSubs } from "./aiSubs";
 import { unzip } from "fflate";
 import {
   createDictionary,
@@ -18,9 +19,9 @@ import {
 } from "../../lib/yomitan/parse";
 import type { DictionaryMeta } from "../../lib/yomitan/types";
 import { CATALOG, githubRepo, type CatalogEntry } from "./catalog";
-import { loadSettings, saveSettings, mergeMined, clearMined, KnownWordsStore, MinedStore, loadRecentMined, migrateLegacyKeys } from "../../lib/storage";
+import { loadSettings, saveSettings, mergeMined, clearMined, KnownWordsStore, MinedStore, loadRecentMined, loadJitenSync, migrateLegacyKeys } from "../../lib/storage";
 import { ACCENTS, applyAccentVars } from "../../lib/theme";
-import type { Settings, ActivationRule, GeminiModelsResponse } from "../../common/types";
+import type { Settings, ActivationRule, GeminiModelsResponse, JitenResponse, JitenSyncState, WordsetProgress } from "../../common/types";
 import { CANNED_PROMPT } from "../../lib/prompt";
 
 const STYLE = `
@@ -176,7 +177,9 @@ async function main() {
         <button class="nav__link" data-tab="anki"><span class="ic">🗂️</span> Anki mining</button>
         <button class="nav__link" data-tab="keys"><span class="ic">⌨️</span> Look-up &amp; keys</button>
         <button class="nav__link" data-tab="jimaku"><span class="ic">🔎</span> Jimaku</button>
+        <button class="nav__link" data-tab="jiten"><span class="ic">🏯</span> Jiten</button>
         <button class="nav__link" data-tab="translate"><span class="ic">🌐</span> Translation</button>
+        ${AISUBS_NAV}
       </nav>
       <div class="nav__foot">
         <button id="open-player" class="btn-ghost full">▶ Open local player</button>
@@ -376,6 +379,28 @@ async function main() {
       </div>
       </section>
 
+      <section class="panel" data-panel="jiten" hidden>
+        <h1>Jiten sync</h1>
+        <p class="sub">Pull your vocabulary from <a href="https://jiten.moe" target="_blank">jiten.moe</a> into the extension's known words.</p>
+      <div class="card">
+        <h2>Jiten (jiten.moe)</h2>
+        <p class="note">Jiten tracks your vocabulary from your Anki cards and reading. Syncing imports it here:
+          mastered + mature words become <b>Known</b>, young ones <b>Learning</b>, blacklisted ones <b>Ignored</b>
+          (looks like Known on the page, but stored apart). Words you've only marked locally are left alone;
+          Jiten wins for words it knows. Paste the API key from your jiten.moe account settings.</p>
+        <div class="row"><span>API key</span><input id="jiten-key" type="password" placeholder="paste your jiten.moe API key" /></div>
+        <div class="actions" style="margin-top:10px">
+          <button id="jiten-verify" class="btn-ghost">Test key</button>
+          <button id="jiten-sync" class="btn-primary">Sync now</button>
+          <button id="jiten-sets" class="btn-ghost">Import word sets</button>
+        </div>
+        <p class="note">Import word sets pulls your <a href="https://jiten.moe/settings/word-sets" target="_blank">word-set subscriptions</a>
+          (blacklisted sets like Names/Places/People — words that never appear in the normal sync). The first
+          import pages through the whole sets and can take a while; later imports only fetch changed sets.</p>
+        <p class="note" id="jiten-msg"></p>
+      </div>
+      </section>
+
       <section class="panel" data-panel="translate" hidden>
         <h1>Machine translation</h1>
         <p class="sub">Powers the “Show machine translation” line when a video has no official translation.</p>
@@ -456,7 +481,7 @@ async function main() {
         </div>
       </div>
       </section>
-
+${AISUBS_PANEL}
     </main>
    </div>
   `;
@@ -479,6 +504,7 @@ async function main() {
   setupReset(root);
   await setupActivation(root);
   await setupAppearance(root); // applies the saved accent + renders swatches
+  await setupAiSubs(root); // local-only: don't wait behind the Anki-dependent setups below
   const openPlayer = () => chrome.tabs.create({ url: chrome.runtime.getURL("player.html") });
   root.querySelector("#open-player")!.addEventListener("click", openPlayer);
   root.querySelector("#ov-player")!.addEventListener("click", openPlayer);
@@ -490,6 +516,7 @@ async function main() {
   await setupAnki(root);
   await setupKeybinds(root);
   await setupJimaku(root);
+  await setupJiten(root);
   await setupTranslation(root);
   await setupMinedTranslation(root);
   await loadOverview(root); // after the others so it can reflect installed dicts / settings
@@ -670,6 +697,12 @@ async function loadOverview(root: HTMLElement): Promise<void> {
       desc: "Find Japanese subtitles for anime automatically.",
       go: "jimaku",
     },
+    {
+      done: !!s.jitenApiKey,
+      title: s.jitenApiKey ? "Jiten sync connected" : "Sync with Jiten",
+      desc: "Pull your jiten.moe vocabulary in as known/learning words automatically.",
+      go: "jiten",
+    },
   ];
   const ul = root.querySelector<HTMLUListElement>("#ov-checklist")!;
   ul.innerHTML = "";
@@ -823,6 +856,74 @@ async function setupJimaku(root: HTMLElement): Promise<void> {
     const cur = await loadSettings();
     await saveSettings({ ...cur, jimakuAutoLoad: autoload.checked });
   });
+}
+
+// ----------------------------------------------------------- jiten sync
+async function setupJiten(root: HTMLElement): Promise<void> {
+  const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+  const key = $<HTMLInputElement>("#jiten-key");
+  const verify = $<HTMLButtonElement>("#jiten-verify");
+  const sync = $<HTMLButtonElement>("#jiten-sync");
+  const sets = $<HTMLButtonElement>("#jiten-sets");
+  const msg = $<HTMLElement>("#jiten-msg");
+  const s = await loadSettings();
+  key.value = s.jitenApiKey;
+  let t = 0;
+  key.addEventListener("input", () => {
+    clearTimeout(t);
+    t = window.setTimeout(async () => {
+      await saveSettings({ ...(await loadSettings()), jitenApiKey: key.value.trim() });
+    }, 300);
+  });
+
+  const say = (text: string, color = "#9a9bab") => { msg.textContent = text; msg.style.color = color; };
+  const busy = (b: boolean) => { verify.disabled = b; sync.disabled = b; sets.disabled = b; };
+  const reflectLast = (st: JitenSyncState) =>
+    say(`Last sync ${relTime(st.at)} — ${st.total} words (${st.known} known · ${st.learning} learning · ${st.ignored} ignored).`, "#36c275");
+
+  verify.addEventListener("click", async () => {
+    busy(true);
+    say("Checking…");
+    const r = await chrome.runtime.sendMessage({ type: "jiten", action: "verify" }) as JitenResponse;
+    busy(false);
+    if (r.ok) say("Key works ✓", "#36c275");
+    else say(r.error, "#e0683f");
+  });
+
+  sync.addEventListener("click", async () => {
+    busy(true);
+    say("Fetching your vocabulary from Jiten…");
+    const r = await chrome.runtime.sendMessage({ type: "jiten", action: "sync" }) as JitenResponse;
+    busy(false);
+    if (!r.ok) return say(r.error, "#e0683f");
+    const st = r.result as JitenSyncState;
+    reflectLast(st);
+    await loadOverview(root); // the known/learning counters on the Overview tab just changed
+  });
+
+  // Word-set import: a long crawl, so it runs on a Port and reports progress on the way.
+  sets.addEventListener("click", () => {
+    busy(true);
+    say("Starting word-set import…");
+    const port = chrome.runtime.connect({ name: "jiten" });
+    port.onMessage.addListener((m: { progress?: WordsetProgress; ok?: boolean; error?: string; total?: number }) => {
+      if (m.progress) {
+        say(`Importing ${m.progress.label} — ${m.progress.done.toLocaleString()} / ${m.progress.total.toLocaleString()} words…`);
+      } else if (m.ok) {
+        busy(false);
+        port.disconnect();
+        say(m.total ? `Word sets imported — ${m.total.toLocaleString()} words now ignored/known via sets.` : "Word sets already up to date.", "#36c275");
+      } else if (m.ok === false) {
+        busy(false);
+        port.disconnect();
+        say(m.error ?? "Import failed.", "#e0683f");
+      }
+    });
+    port.postMessage({ action: "syncSets" });
+  });
+
+  const last = await loadJitenSync();
+  if (last) reflectLast(last);
 }
 
 // ----------------------------------------------------------- machine translation

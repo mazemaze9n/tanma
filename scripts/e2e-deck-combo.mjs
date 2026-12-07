@@ -12,7 +12,7 @@ const check = (n, ok, extra = "") => { console.log(`${ok ? "  ✅" : "  ❌"} ${
 
 const context = await chromium.launchPersistentContext("", {
   headless: false,
-  args: ["--headless=new", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run"],
+  args: ["--headless=new", "--mute-audio", `--disable-extensions-except=${distDir}`, `--load-extension=${distDir}`, "--no-first-run"],
 });
 
 try {

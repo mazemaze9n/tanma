@@ -61,8 +61,10 @@ function freqRarity(value: number): string {
   return "5"; // rare
 }
 
-const STATUSES: KnownStatus[] = ["UNKNOWN", "LEARNING", "KNOWN"];
-const STATUS_LABEL: Record<string, string> = { UNKNOWN: "Unknown", LEARNING: "Learning", KNOWN: "Known" };
+// IGNORED renders and counts exactly like KNOWN (transparent underline, excluded from candidates);
+// it exists as the target for Jiten-blacklisted words — "I know this, stop treating it as content".
+const STATUSES: KnownStatus[] = ["UNKNOWN", "LEARNING", "KNOWN", "IGNORED"];
+const STATUS_LABEL: Record<string, string> = { UNKNOWN: "Unknown", LEARNING: "Learning", KNOWN: "Known", IGNORED: "Ignored" };
 
 /** Definition card: term + readings + status + 🔊, then frequency badges,
  *  per-dictionary sections (merged), and kanji info. */

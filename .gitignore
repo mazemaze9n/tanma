@@ -3,7 +3,9 @@ node_modules/
 
 # Build output (the unpacked extension is rebuilt with `npm run build`)
 dist/
+dist-*/
 dist.zip
+release/
 *.tsbuildinfo
 
 # Logs

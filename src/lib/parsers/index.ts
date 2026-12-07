@@ -5,7 +5,7 @@ import { parseAss } from "./ass";
 import { parseLrc } from "./lrc";
 
 export { parseSrt, parseVtt, parseAss, parseLrc };
-export { parseYoutubeJson3, parseYoutubeXml, parseYoutubeSrv3, parseYoutubeTimedText } from "./youtube";
+export { parseYoutubeJson3, parseYoutubeXml, parseYoutubeSrv3, parseYoutubeTimedText, splitCleanedCues } from "./youtube";
 
 /** Normalize cues: sort by start, assign ids, drop empties. */
 export function normalizeCues(cues: Cue[]): Cue[] {
