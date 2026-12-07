@@ -16,7 +16,7 @@ An in-page **learning-subtitle** browser extension: a smart subtitle overlay on 
 ![Anki mining](https://img.shields.io/badge/Anki-mining-34c759.svg)
 ![No account](https://img.shields.io/badge/no%20cloud-your%20data%20stays%20local-9a9bab.svg)
 
-**[⬇ Download](https://github.com/Filleee/tanma/releases)** ·
+**[⬇ Download](https://github.com/mazemaze9n/tanma/releases)** ·
 **[📖 Setup guide](web_doc/tutorial.html)** ·
 **[✨ Docs site](web_doc/index.html)** ·
 **[Features](#features)**
@@ -100,7 +100,7 @@ type via **AnkiConnect** — cards go to *your own* local Anki (no cloud account
 
 **Fastest — download a build:**
 
-1. Grab the latest **`dist.zip`** from the [**Releases**](https://github.com/Filleee/tanma/releases) page and unzip it.
+1. Grab the latest **`dist.zip`** from the [**Releases**](https://github.com/mazemaze9n/tanma/releases) page and unzip it.
 2. Go to `chrome://extensions`, enable **Developer mode** (top-right).
 3. Click **Load unpacked** and select the unzipped **`dist`** folder.
 

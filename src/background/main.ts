@@ -189,7 +189,7 @@ chrome.runtime.onConnect.addListener((port) => {
 // ============================================================ update check
 // Compare the installed version against the repo's latest GitHub release. Cached (≤ every 6h)
 // so opening the popup doesn't hammer the API; the toolbar icon gets a badge when one's available.
-const UPDATE_REPO = "Filleee/tanma";
+const UPDATE_REPO = "mazemaze9n/tanma";
 const UPDATE_KEY = "tnm:update";
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 const RELEASES_URL = `https://github.com/${UPDATE_REPO}/releases`;
