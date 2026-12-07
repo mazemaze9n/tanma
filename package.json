@@ -1,7 +1,7 @@
 {
   "name": "tanma",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TANMA! — an in-page learning subtitle overlay & subtitle browser for any video (Japanese-first).",
   "license": "GPL-3.0-or-later",
   "type": "module",

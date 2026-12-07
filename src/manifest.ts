@@ -4,7 +4,7 @@ import type { ManifestV3 } from "./common/types";
 export const manifest: ManifestV3 = {
   manifest_version: 3,
   name: "TANMA!",
-  version: "0.1.0",
+  version: "0.2.0",
   description:
     "In-page learning subtitle overlay & subtitle browser for any video. Japanese-first (furigana + word lookups).",
   // The overlay logic loads on every page via a tiny ESM loader.
